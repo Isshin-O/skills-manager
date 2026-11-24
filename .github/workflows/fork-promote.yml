@@ -1,0 +1,50 @@
+# Fork only. Marks a Fork Build prerelease Latest; the app's updater and its
+# "new version" check only follow Latest, so this is the one switch that ships
+# an update. Fork Build calls it after a build of main and its tests pass;
+# run it by hand to promote any other prerelease.
+name: Fork Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Prerelease tag to promote (empty: the newest prerelease)'
+        required: false
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Prerelease tag to promote'
+        required: true
+        type: string
+
+concurrency:
+  group: fork-promote
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    if: github.repository != 'xingkongliang/skills-manager'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Mark the prerelease Latest
+        run: |
+          set -euo pipefail
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 \
+              --json tagName,isPrerelease,createdAt \
+              --jq '[.[] | select(.isPrerelease)] | sort_by(.createdAt) | last | .tagName // empty')
+          fi
+          if [ -z "$TAG" ]; then
+            echo "No prerelease to promote." >&2
+            exit 1
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' |
+            grep -qx latest.json || { echo "$TAG has no latest.json" >&2; exit 1; }
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest
+          echo "Promoted $TAG."
