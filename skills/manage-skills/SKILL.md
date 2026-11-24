@@ -207,7 +207,7 @@ These commands change real managed deployments without deleting the central-libr
 
 In copy mode, `skills undeploy` and `presets undeploy` remove a copy only while it still matches the library file for file. Otherwise the whole command, `--dry-run` included, is refused with `TARGET_CONFLICT` and nothing changes (see the reasons table above). `agents disable` does not refuse: it leaves such a copy in the agent folder and drops its record.
 
-Some agents also read the shared `~/.agents/skills` (Codex, OpenCode, GitHub Copilot, Pi and others). When `skills deploy` or `presets deploy` (with or without `--dry-run`) leaves such an agent finding the same skill in two directories it reads, the output has a `duplicates` list: one entry per skill and agent, with the `dirs` it reads the skill from. The deploy still goes ahead; tell the user, and offer to undeploy one of the copies.
+Some agents also read the shared `~/.agents/skills` (Codex, OpenCode, GitHub Copilot, Pi and others). When `skills deploy` or `presets deploy` (with or without `--dry-run`) leaves such an agent finding the same skill in two directories it reads, the output has a `duplicates` list: one entry per skill and agent, with the `dirs` it reads the skill from. The deploy still goes ahead; tell the user, and offer to undeploy one of the copies. `agents list` shows, per agent, `also_reads` (every extra folder it reads), `read_by` (installed agents that read its folder) and `extra_scan_dirs` (the folders the user declared in Settings, e.g. for Hermes' `skills.external_dirs`). Nothing is ever deployed into those folders.
 
 ## Legacy exclusive sync
 
