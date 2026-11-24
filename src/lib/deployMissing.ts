@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import type { TFunction } from "i18next";
 import * as api from "./tauri";
+import { warnDuplicateDeployments } from "./duplicateDeployments";
 import type { ManagedSkill, ToolInfo } from "./tauri";
 
 /** Whether the skill is on the agent now: `targets` lists only what is on disk. */
@@ -32,6 +33,7 @@ export async function deployMissing(
   }
   if (synced > 0) {
     toast.success(t("mySkills.batchSynced", { count: synced }));
+    void warnDuplicateDeployments(skills.map((s) => s.id), agents.map((a) => a.key));
   }
   if (failed > 0) {
     toast.error(t("mySkills.batchSyncFailed", { count: failed }));

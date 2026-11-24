@@ -37,6 +37,7 @@ import { DocumentDiffViewer } from "../components/DocumentDiffViewer";
 import * as api from "../lib/tauri";
 import type { ManagedSkill, Preset, ProjectSkill } from "../lib/tauri";
 import { getErrorMessage } from "../lib/error";
+import { warnDuplicateDeployments } from "../lib/duplicateDeployments";
 import { normalizeSkillSearch, skillSearchMatches } from "../lib/skillSearch";
 import { getTagActiveColor, getTagColor, pruneStaleTagFilters, UNTAGGED_FILTER } from "../lib/skillTags";
 import { AddSkillsSheet } from "../components/AddSkillsSheet";
@@ -716,8 +717,18 @@ export function WorkspaceView({ config }: { config: WorkspaceConfig }) {
   );
 
   const handlePresetAdd = useCallback(
-    (preset: Preset) => api.addPresetToAgents(preset.id, presetBarAgentKeys),
-    [presetBarAgentKeys]
+    async (preset: Preset) => {
+      const failures = await api.addPresetToAgents(preset.id, presetBarAgentKeys);
+      // All or nothing: a refused add wrote nothing, so there is nothing new to check.
+      if (failures.length === 0) {
+        void warnDuplicateDeployments(
+          managedSkills.filter((s) => s.preset_ids.includes(preset.id)).map((s) => s.id),
+          presetBarAgentKeys
+        );
+      }
+      return failures;
+    },
+    [managedSkills, presetBarAgentKeys]
   );
   const presetAlsoAffects = useMemo(() => {
     const dirs = new Set(
