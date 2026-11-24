@@ -207,6 +207,8 @@ These commands change real managed deployments without deleting the central-libr
 
 In copy mode, `skills undeploy` and `presets undeploy` remove a copy only while it still matches the library file for file. Otherwise the whole command, `--dry-run` included, is refused with `TARGET_CONFLICT` and nothing changes (see the reasons table above). The legacy `presets apply` / `presets deactivate` do not refuse: while removing the old preset's skills they leave such a copy in the agent folder and drop its record. The deploy step of `presets apply` can still stop on that folder afterwards with `TARGET_CONFLICT`.
 
+Some agents also read the shared `~/.agents/skills` (Codex, OpenCode, GitHub Copilot, Pi and others). When `skills deploy` or `presets deploy` (with or without `--dry-run`) leaves such an agent finding the same skill in two directories it reads, the output has a `duplicates` list: one entry per skill and agent, with the `dirs` it reads the skill from. The deploy still goes ahead; tell the user, and offer to undeploy one of the copies.
+
 ## Legacy sync
 
 `skills sync` deploys a preset's skills to every enabled agent and only adds: it removes no other skills (unlike the old preset switch) and does not change the legacy active preset. When an agent's folder has changed, it moves that skill's deployment to the new folder: the old link is removed and an old copy is moved aside into the library's kept copies, unless another agent still uses it. Prefer `presets deploy`.
