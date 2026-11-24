@@ -16,17 +16,17 @@ pub struct AppUpdateInfo {
     pub release_url: String,
 }
 
-const APP_RELEASES_URL: &str = "https://github.com/xingkongliang/skills-manager/releases";
+const APP_RELEASES_URL: &str = "https://github.com/Isshin-O/skills-manager/releases";
 /// The release asset `tauri-plugin-updater` already consumes. It is a plain
 /// file served by GitHub Releases, so it is not subject to the 60-requests-per-hour
 /// anonymous quota of `api.github.com`.
 const APP_LATEST_JSON_URL: &str =
-    "https://github.com/xingkongliang/skills-manager/releases/latest/download/latest.json";
+    "https://github.com/Isshin-O/skills-manager/releases/latest/download/latest.json";
 /// Asked only when `latest.json` cannot be read. The updater depends on that same
 /// file, so without a second source one failure would hide the new version and
 /// the download link together.
 const APP_LATEST_RELEASE_API_URL: &str =
-    "https://api.github.com/repos/xingkongliang/skills-manager/releases/latest";
+    "https://api.github.com/repos/Isshin-O/skills-manager/releases/latest";
 
 #[tauri::command]
 pub async fn get_settings(
@@ -728,7 +728,7 @@ mod tests {
         assert_eq!(version, "1.44.0");
         assert_eq!(
             url,
-            "https://github.com/xingkongliang/skills-manager/releases/tag/v1.44.0"
+            "https://github.com/Isshin-O/skills-manager/releases/tag/v1.44.0"
         );
     }
 
