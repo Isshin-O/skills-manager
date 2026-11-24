@@ -1,7 +1,7 @@
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 
-use super::shared_skill_dirs::AgentDirs;
+use super::shared_skill_dirs::{self, AgentDirs};
 use super::{
     scenario_service,
     error::AppError,
@@ -29,6 +29,8 @@ pub struct ToolInfo {
     pub also_reads: Vec<String>,
     /// Other installed agents, disabled ones included, that read `skills_dir`.
     pub read_by: Vec<String>,
+    /// The part of `also_reads` the user declared, editable in Settings (#696).
+    pub extra_scan_dirs: Vec<String>,
 }
 
 pub fn get_disabled_tools(store: &SkillStore) -> Vec<String> {
@@ -223,6 +225,41 @@ pub fn set_custom_tool_icon(
     set_custom_tools(store, &customs)
 }
 
+/// Replace the extra directories the user says `key` also reads (#696).
+/// Entries are expanded like a skills path, and ones that name the agent's
+/// own directory or repeat another entry are dropped. Returns what was saved.
+pub fn set_tool_extra_scan_dirs(
+    store: &SkillStore,
+    key: &str,
+    dirs: &[String],
+) -> Result<Vec<String>, AppError> {
+    let adapter = tool_adapters::find_adapter_with_store(store, key)
+        .ok_or_else(|| AppError::not_found(format!("Unknown tool: {key}")))?;
+    let mut seen = vec![shared_skill_dirs::dir_key(&adapter.skills_dir())];
+    let mut saved = Vec::new();
+    for dir in dirs {
+        let dir = normalize_skills_dir_input(dir)?;
+        let dir_key = shared_skill_dirs::dir_key(std::path::Path::new(&dir));
+        if !seen.contains(&dir_key) {
+            seen.push(dir_key);
+            saved.push(dir);
+        }
+    }
+
+    let mut all = tool_adapters::tool_extra_scan_dirs(store);
+    if saved.is_empty() {
+        all.remove(key);
+    } else {
+        all.insert(key.to_string(), saved.clone());
+    }
+    let json = serde_json::to_string(&all)
+        .map_err(|e| AppError::internal(format!("Failed to serialize: {e}")))?;
+    store
+        .set_setting("tool_extra_scan_dirs", &json)
+        .map_err(AppError::db)?;
+    Ok(saved)
+}
+
 pub fn normalize_skills_dir_input(path: &str) -> Result<String, AppError> {
     let raw = path.trim();
     if raw.is_empty() {
@@ -295,7 +332,8 @@ pub fn list_tool_info(store: &SkillStore) -> Vec<ToolInfo> {
         .map(|ct| (ct.key, ct.icon))
         .collect();
     let adapters = tool_adapters::all_tool_adapters(store);
-    let installed: Vec<_> = adapters.iter().filter(|a| a.is_installed()).cloned().collect();
+    let mut extra = tool_adapters::tool_extra_scan_dirs(store);
+    let installed = tool_adapters::installed_readers(store);
     let infos: Vec<ToolInfo> = adapters
         .into_iter()
         .map(|adapter| ToolInfo {
@@ -321,11 +359,12 @@ pub fn list_tool_info(store: &SkillStore) -> Vec<ToolInfo> {
                 && project_overrides.contains_key(&adapter.key),
             category: adapter.category,
             icon: custom_icons.get(&adapter.key).cloned().flatten(),
-            also_reads: AgentDirs::from_adapter(&adapter)
+            also_reads: AgentDirs::from_adapter(&adapter, extra.get(&adapter.key).map_or(&[], Vec::as_slice))
                 .also
                 .iter()
                 .map(|dir| dir.to_string_lossy().to_string())
                 .collect(),
+            extra_scan_dirs: extra.remove(&adapter.key).unwrap_or_default(),
         })
         .collect();
 

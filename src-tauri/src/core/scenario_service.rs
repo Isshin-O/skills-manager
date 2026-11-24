@@ -392,10 +392,7 @@ pub fn shared_folders(
     tool_keys: &[String],
 ) -> Result<Vec<SharedFolder>, AppError> {
     let rows = store.get_all_targets().map_err(AppError::db)?;
-    let agents: Vec<_> = tool_adapters::all_tool_adapters(store)
-        .into_iter()
-        .filter(|adapter| adapter.is_installed())
-        .collect();
+    let agents = tool_adapters::installed_readers(store);
     let mut memo = HashMap::new();
     let mut folders: Vec<SharedFolder> = Vec::new();
     for row in &rows {

@@ -1015,6 +1015,7 @@ pub fn run() {
             commands::tools::add_custom_tool,
             commands::tools::set_custom_tool_icon,
             commands::tools::remove_custom_tool,
+            commands::tools::set_tool_extra_scan_dirs,
             // Skills
             commands::new_repo_skills::get_new_repo_skills,
             commands::new_repo_skills::dismiss_new_repo_skills,
