@@ -72,6 +72,7 @@ function WorkspaceSkillCard({
   viewMode,
   title,
   description,
+  descriptionTitle,
   tags = [],
   status,
   fileCount = 0,
@@ -86,6 +87,8 @@ function WorkspaceSkillCard({
   viewMode: "grid" | "list";
   title: string;
   description?: string | null;
+  /** Hover text for the description line, e.g. the English description a note replaces. */
+  descriptionTitle?: string;
   tags?: WorkspaceSkillCardTag[];
   status: WorkspaceSkillCardStatus;
   fileCount?: number;
@@ -131,7 +134,7 @@ function WorkspaceSkillCard({
         >
           {title}
         </h3>
-        <p className="min-w-0 flex-1 truncate text-[13px] text-muted">
+        <p className="min-w-0 flex-1 truncate text-[13px] text-muted" title={descriptionTitle}>
           {description || "-"}
         </p>
         {tags.length > 0 && (
@@ -203,7 +206,7 @@ function WorkspaceSkillCard({
         )}
       </div>
       <div className="px-3.5 pb-3">
-        <p className="truncate text-[13px] leading-[18px] text-muted">
+        <p className="truncate text-[13px] leading-[18px] text-muted" title={descriptionTitle}>
           {description || "-"}
         </p>
         {tags.length > 0 && (
@@ -473,6 +476,12 @@ export function WorkspaceView({ config }: { config: WorkspaceConfig }) {
     setTagFilters((prev) => pruneStaleTagFilters(prev, allLocalTags, hasUntagged));
   }, [allLocalTags, localSkills]);
 
+  /** Library notes by skill id; a local copy shows its library skill's note. */
+  const notesById = useMemo(
+    () => new Map(managedSkills.filter((s) => s.note?.trim()).map((s) => [s.id, s.note.trim()])),
+    [managedSkills]
+  );
+
   const [visibleLocalSkills, visibleSharedSkills] = useMemo(() => {
     const q = normalizeSkillSearch(search);
     const inSource = (skill: ProjectSkill) =>
@@ -483,7 +492,8 @@ export function WorkspaceView({ config }: { config: WorkspaceConfig }) {
     const visible = (list: ProjectSkill[]) => list
       .filter((skill) => {
         if (!inSource(skill)) return false;
-        if (!skillSearchMatches(q, [skill.name, skill.dir_name, skill.description])) return false;
+        const note = skill.center_skill_id ? notesById.get(skill.center_skill_id) : undefined;
+        if (!skillSearchMatches(q, [skill.name, skill.dir_name, skill.description, note])) return false;
         if (tagFilters.size > 0) {
           const wantUntagged = tagFilters.has(UNTAGGED_FILTER);
           const matchUntagged = wantUntagged && skill.tags.length === 0;
@@ -507,7 +517,7 @@ export function WorkspaceView({ config }: { config: WorkspaceConfig }) {
         );
       });
     return [visible(localSkills), visible(sharedSkills)];
-  }, [localSkills, sharedSkills, search, sourceFilter, tagFilters]);
+  }, [localSkills, sharedSkills, search, sourceFilter, tagFilters, notesById]);
 
   const duplicateSkills = useMemo(() => localSkills.filter((s) => !!s.duplicate_of), [localSkills]);
   // Several agents can own one folder (Cline, Warp and a custom agent all use
@@ -1303,13 +1313,15 @@ export function WorkspaceView({ config }: { config: WorkspaceConfig }) {
             const statusMeta = getLocalStatusMeta(t, skill.sync_status);
             const isManaged = !!skill.center_skill_id && managedLocalIds.has(skill.center_skill_id);
             const key = localSkillKey(skill);
+            const note = skill.center_skill_id ? notesById.get(skill.center_skill_id) : undefined;
 
             return (
               <WorkspaceSkillCard
                 key={key}
                 viewMode={viewMode}
                 title={skill.name}
-                description={skill.description || skill.relative_path}
+                description={note || skill.description || skill.relative_path}
+                descriptionTitle={note ? skill.description || undefined : undefined}
                 tags={[
                   ...skill.tags.map((tag) => ({ label: tag, className: getTagColor(tag, allLocalTags) })),
                   ...(skill.duplicate_of
