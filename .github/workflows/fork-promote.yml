@@ -1,6 +1,7 @@
-# Fork only, run by hand after installing and testing a Fork Build prerelease.
-# Marks it Latest; the app's updater and its "new version" check only follow
-# Latest, so this is the one switch that ships an update.
+# Fork only. Marks a Fork Build prerelease Latest; the app's updater and its
+# "new version" check only follow Latest, so this is the one switch that ships
+# an update. Fork Build calls it after a build of main and its tests pass;
+# run it by hand to promote any other prerelease.
 name: Fork Promote
 
 on:
@@ -9,6 +10,12 @@ on:
       tag:
         description: 'Prerelease tag to promote (empty: the newest prerelease)'
         required: false
+  workflow_call:
+    inputs:
+      tag:
+        description: 'Prerelease tag to promote'
+        required: true
+        type: string
 
 concurrency:
   group: fork-promote

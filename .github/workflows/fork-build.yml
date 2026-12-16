@@ -1,6 +1,9 @@
 # Fork only: the Windows leg of release.yml, published as a prerelease named
 # v<version>-fork.<run>. The installed app only follows the release marked
-# Latest, so testing this build changes nothing until Fork Promote is run.
+# Latest. A build of main is promoted to Latest automatically (Fork Promote,
+# called below) once the build and the full Windows test suite have passed;
+# if either fails, the prerelease stays unpromoted and the app keeps its
+# current version. Builds of other refs are never promoted automatically.
 #
 # The version is stamped here and never committed. `-fork.<run>` is a SemVer
 # prerelease, so builds order by run number, and any upstream release of the
@@ -26,10 +29,46 @@ permissions:
   contents: write
 
 jobs:
+  # The gate for promotion: the same checks as test.yml and frontend.yml,
+  # on Windows only, run for every build (those two workflows skip pushes
+  # outside their paths, so they cannot gate a build on their own).
+  tests:
+    if: github.repository != 'xingkongliang/skills-manager'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@631a55b12751854ce901bb631d5902ceb48146f7 # stable
+
+      - uses: swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
+        with:
+          workspaces: src-tauri
+          save-if: false
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Component tests
+        run: npm test
+
+      # The type check (`tsc -b`) runs in the build job's beforeBuildCommand.
+      - name: Rust tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
   build:
     if: github.repository != 'xingkongliang/skills-manager'
     runs-on: windows-latest
     timeout-minutes: 60
+    outputs:
+      tag: v${{ steps.version.outputs.version }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -89,7 +128,7 @@ jobs:
         with:
           tagName: v${{ steps.version.outputs.version }}
           releaseName: 'Skills Manager v${{ steps.version.outputs.version }} (${{ steps.version.outputs.sha8 }})'
-          releaseBody: 'Fork build of ${{ github.sha }}. Untested until promoted: run Fork Promote to make it Latest.'
+          releaseBody: 'Fork build of ${{ github.sha }}. Promoted to Latest automatically once the tests pass (builds of main only); otherwise run Fork Promote by hand.'
           releaseCommitish: ${{ github.sha }}
           releaseDraft: false
           prerelease: true
@@ -107,3 +146,10 @@ jobs:
             cat "$RUNNER_TEMP/latest.json" >&2
             exit 1
           }
+
+  promote:
+    needs: [tests, build]
+    if: github.repository != 'xingkongliang/skills-manager' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/fork-promote.yml
+    with:
+      tag: ${{ needs.build.outputs.tag }}
