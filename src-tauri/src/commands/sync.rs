@@ -2,6 +2,7 @@ use std::sync::Arc;
 use tauri::{AppHandle, State};
 
 use crate::core::{error::AppError, scenario_service, skill_store::SkillStore};
+use crate::core::shared_skill_dirs::{self, DuplicateDeployment};
 
 /// Sync commands fire one call per `(skill, agent)` pair when PresetBar
 /// applies a preset from the in-app workspace view. Route through the
@@ -42,6 +43,22 @@ pub async fn sync_skill_to_tool(
         schedule_tray_refresh(&app);
     }
     result
+}
+
+/// Agents that would find one of `skill_ids` in two directories they read
+/// once deployed to `tools` (#696). Read-only: the UI calls it after a deploy
+/// to show a warning; it never blocks or changes the deployment.
+#[tauri::command]
+pub async fn find_duplicate_deployments(
+    skill_ids: Vec<String>,
+    tools: Vec<String>,
+    store: State<'_, Arc<SkillStore>>,
+) -> Result<Vec<DuplicateDeployment>, AppError> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        shared_skill_dirs::find_duplicate_deployments(&store, &skill_ids, &tools, false)
+    })
+    .await?
 }
 
 /// Taking a skill out of a folder takes it from every agent reading that

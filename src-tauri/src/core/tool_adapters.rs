@@ -134,6 +134,19 @@ impl ToolAdapter {
         dirs
     }
 
+    /// The additional directories this adapter reads, whether or not they exist
+    /// yet, resolved the same way as [`Self::skills_dir`].
+    pub fn additional_scan_dir_paths(&self) -> Vec<PathBuf> {
+        let mut dirs = Vec::new();
+        for rel in &self.additional_scan_dirs {
+            let dir = Self::select_existing_or_default(&Self::candidate_paths(rel));
+            if !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+        dirs
+    }
+
     /// The existing folders this agent reads besides its own (#696).
     pub fn also_reads(&self) -> Vec<PathBuf> {
         let real = |dir: &PathBuf| dunce::canonicalize(dir).unwrap_or_else(|_| dir.clone());
@@ -1061,6 +1074,35 @@ pub fn custom_tool_project_paths(
         .flatten()
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default()
+}
+
+/// Read the extra directories users declared an agent also reads, keyed by
+/// tool key (#696). Covers agents that read a folder only because their own
+/// config says so, such as Hermes' `skills.external_dirs`. Discovery only,
+/// like `additional_scan_dirs`: nothing is ever deployed there.
+pub fn tool_extra_scan_dirs(
+    store: &crate::core::skill_store::SkillStore,
+) -> HashMap<String, Vec<String>> {
+    store
+        .get_setting("tool_extra_scan_dirs")
+        .ok()
+        .flatten()
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default()
+}
+
+/// All agents, with the folders the user declared (#696) among their scan
+/// dirs. For asking who reads a folder; the scanner and the file watcher keep
+/// to the built-in dirs.
+pub fn all_readers(store: &crate::core::skill_store::SkillStore) -> Vec<ToolAdapter> {
+    let mut declared = tool_extra_scan_dirs(store);
+    let mut adapters = all_tool_adapters(store);
+    for adapter in &mut adapters {
+        adapter
+            .additional_scan_dirs
+            .extend(declared.remove(&adapter.key).unwrap_or_default());
+    }
+    adapters
 }
 
 /// Read user-defined custom tools from store.

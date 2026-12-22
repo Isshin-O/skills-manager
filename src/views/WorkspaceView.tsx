@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useParams, useNavigate } from "react-router-dom";
 import {
   ChevronRight,
+  Copy,
   Link2,
+  TriangleAlert,
   Download,
   FileText,
   Globe,
@@ -24,7 +26,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { cn, compactHomePath } from "../utils";
+import { cn, compactHomePath, formatList } from "../utils";
 import { useApp } from "../context/AppContext";
 import { useSkillViewMode } from "../hooks/useSkillViewMode";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -38,6 +40,7 @@ import { DocumentDiffViewer } from "../components/DocumentDiffViewer";
 import * as api from "../lib/tauri";
 import type { ManagedSkill, Preset, ProjectSkill, ToolCategory } from "../lib/tauri";
 import { getErrorMessage } from "../lib/error";
+import { warnDuplicateDeployments } from "../lib/duplicateDeployments";
 import { normalizeSkillSearch, skillSearchMatches } from "../lib/skillSearch";
 import { getTagActiveColor, getTagColor, pruneStaleTagFilters, UNTAGGED_FILTER } from "../lib/skillTags";
 import { AddSkillsSheet } from "../components/AddSkillsSheet";
@@ -264,7 +267,7 @@ function getLocalStatusMeta(t: (key: string) => string, status: ProjectSkill["sy
 export function WorkspaceView() {
   const { agentKey } = useParams<{ agentKey?: string }>();
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { tools, managedSkills, presets, refreshManagedSkills, refreshTools } = useApp();
 
   const [viewMode, setViewMode] = useSkillViewMode();
@@ -279,7 +282,7 @@ export function WorkspaceView() {
   const [scannedSkills, setScannedSkills] = useState<ProjectSkill[]>([]);
   const localSkills = useMemo(() => scannedSkills.filter((s) => !s.shared_from), [scannedSkills]);
   const sharedSkills = useMemo(() => scannedSkills.filter((s) => !!s.shared_from), [scannedSkills]);
-  /** "all", "own", or one of the folders the agent also reads. */
+  /** "all", "own", "dup", or one of the folders the agent also reads. */
   const [pickedSource, setSourceFilter] = useState("all");
   const [localSkillsLoading, setLocalSkillsLoading] = useState(false);
   const [localActionKey, setLocalActionKey] = useState<string | null>(null);
@@ -461,15 +464,22 @@ export function WorkspaceView() {
     setTagFilters((prev) => pruneStaleTagFilters(prev, allLocalTags, hasUntagged));
   }, [allLocalTags, scannedSkills]);
 
-  // A folder the agent no longer reads has no pill left to switch it off.
+  const duplicateSkills = useMemo(() => localSkills.filter((s) => !!s.duplicate_of), [localSkills]);
+  // A folder the agent no longer reads has no pill left to switch it off, and
+  // neither do duplicates once the last one is gone.
   const sourceFilter =
-    pickedSource === "own" || currentTool?.also_reads.includes(pickedSource) ? pickedSource : "all";
+    pickedSource === "own"
+    || (pickedSource === "dup" && duplicateSkills.length > 0)
+    || currentTool?.also_reads.includes(pickedSource)
+      ? pickedSource
+      : "all";
 
   const [visibleLocalSkills, visibleSharedSkills] = useMemo(() => {
     const q = normalizeSkillSearch(search);
     const inSource = (skill: ProjectSkill) =>
       sourceFilter === "all"
       || (sourceFilter === "own" && !skill.shared_from)
+      || (sourceFilter === "dup" && !!skill.duplicate_of)
       || skill.shared_from === sourceFilter;
     const visible = (list: ProjectSkill[]) => list
       .filter((skill) => {
@@ -492,12 +502,15 @@ export function WorkspaceView() {
           in_sync: 4,
         };
         return (
+          Number(!!b.duplicate_of) - Number(!!a.duplicate_of) ||
           priority[a.sync_status] - priority[b.sync_status] ||
           a.name.localeCompare(b.name)
         );
       });
-    // The read-only cards do not show a sync status, so they go by name alone.
-    const shared = visible(sharedSkills).sort((a, b) => a.name.localeCompare(b.name));
+    // The read-only cards do not show a sync status, so past the duplicates they go by name alone.
+    const shared = visible(sharedSkills).sort(
+      (a, b) => Number(!!b.duplicate_of) - Number(!!a.duplicate_of) || a.name.localeCompare(b.name)
+    );
     return [visible(localSkills), shared];
   }, [localSkills, sharedSkills, search, sourceFilter, tagFilters]);
 
@@ -762,8 +775,18 @@ export function WorkspaceView() {
   );
 
   const handlePresetAdd = useCallback(
-    (preset: Preset) => api.addPresetToAgents(preset.id, presetBarAgentKeys),
-    [presetBarAgentKeys]
+    async (preset: Preset) => {
+      const failures = await api.addPresetToAgents(preset.id, presetBarAgentKeys);
+      // All or nothing: a refused add wrote nothing, so there is nothing new to check.
+      if (failures.length === 0) {
+        void warnDuplicateDeployments(
+          managedSkills.filter((s) => s.preset_ids.includes(preset.id)).map((s) => s.id),
+          presetBarAgentKeys
+        );
+      }
+      return failures;
+    },
+    [managedSkills, presetBarAgentKeys]
   );
   const presetAlsoAffects = useMemo(
     () => alsoReadBy(presetBarAgentKeys, tools),
@@ -1169,6 +1192,19 @@ export function WorkspaceView() {
                   {source.label} {source.count}
                 </button>
               ))}
+              {duplicateSkills.length > 0 && (
+                <button
+                  onClick={() => setSourceFilter("dup")}
+                  className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[12px] font-medium transition-colors",
+                    sourceFilter === "dup"
+                      ? "bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                      : "bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20"
+                  )}
+                >
+                  <Copy className="h-3 w-3" />
+                  {t("globalWorkspace.localSkills.sourceDuplicate")} {duplicateSkills.length}
+                </button>
+              )}
             </div>
           );
         })()}
@@ -1185,6 +1221,26 @@ export function WorkspaceView() {
             onRemoveSkill={handlePresetRemove}
             onComplete={handlePresetComplete}
           />
+        )}
+
+        {duplicateSkills.length > 0 && (
+          <div className="flex items-center gap-2.5 rounded-lg bg-amber-500/10 px-3 py-2 text-[13px] text-amber-700 dark:text-amber-300">
+            <TriangleAlert className="h-4 w-4 shrink-0" />
+            <span className="min-w-0 flex-1">
+              {t("globalWorkspace.localSkills.duplicateBanner", {
+                agent: currentTool.display_name,
+                count: duplicateSkills.length,
+                names: formatList(duplicateSkills.map((skill) => skill.name), i18n.language),
+                folders: formatList([...new Set(duplicateSkills.map((skill) => compactHomePath(skill.duplicate_of ?? "")))], i18n.language),
+              })}
+            </span>
+            <button
+              onClick={() => setSourceFilter("dup")}
+              className="shrink-0 rounded-md border border-amber-500/40 px-2 py-0.5 text-[12px] font-medium hover:bg-amber-500/20"
+            >
+              {t("globalWorkspace.localSkills.onlyDuplicates")}
+            </button>
+          </div>
         )}
       </div>
 
@@ -1269,7 +1325,18 @@ export function WorkspaceView() {
                 viewMode={viewMode}
                 title={skill.name}
                 description={skill.description || skill.relative_path}
-                tags={skill.tags.map((tag) => ({ label: tag, className: getTagColor(tag, allLocalTags) }))}
+                tags={[
+                  ...skill.tags.map((tag) => ({ label: tag, className: getTagColor(tag, allLocalTags) })),
+                  ...(skill.duplicate_of
+                    ? [{
+                        label: t("globalWorkspace.localSkills.duplicateInShared", { folder: shortFolder(skill.duplicate_of) }),
+                        title: t("globalWorkspace.localSkills.duplicateTooltip", { agent: currentTool.display_name, path: skill.duplicate_of }),
+                        className: "gap-1 bg-amber-500/12 text-amber-700 dark:text-amber-300",
+                        icon: <Copy className="h-3 w-3" />,
+                      }]
+                    : []),
+                ]}
+                className={skill.duplicate_of ? "border-amber-500/40" : undefined}
                 status={statusMeta}
                 fileCount={skill.files.length}
                 active={isManaged}
@@ -1298,8 +1365,16 @@ export function WorkspaceView() {
                     className: "gap-1 bg-surface-hover text-muted",
                     icon: <Link2 className="h-3 w-3" />,
                   },
+                  ...(skill.duplicate_of
+                    ? [{
+                        label: t("globalWorkspace.localSkills.duplicateInOwn"),
+                        title: t("globalWorkspace.localSkills.duplicateTooltip", { agent: currentTool.display_name, path: skill.duplicate_of }),
+                        className: "gap-1 bg-amber-500/12 text-amber-700 dark:text-amber-300",
+                        icon: <Copy className="h-3 w-3" />,
+                      }]
+                    : []),
                 ]}
-                className={cn("border-dashed", !owner && "cursor-default")}
+                className={cn("border-dashed", !owner && "cursor-default", skill.duplicate_of && "border-amber-500/40")}
                 status={{
                   label: owner
                     ? t("globalWorkspace.localSkills.readOnlyOpen", { owner: owner.display_name })

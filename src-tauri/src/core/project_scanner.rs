@@ -41,6 +41,10 @@ pub struct ProjectSkillInfo {
     /// shared `~/.agents/skills`, rather than in its own (#696). Read-only.
     #[serde(default)]
     pub shared_from: Option<String>,
+    /// The other folder the agent reads that holds a skill of the same name
+    /// (#696).
+    #[serde(default)]
+    pub duplicate_of: Option<String>,
     #[serde(skip_serializing)]
     pub last_modified_at: Option<i64>,
     #[serde(skip_serializing)]
@@ -235,6 +239,7 @@ fn read_skills_from_dir_recursive(
                 sync_status: "project_only".to_string(),
                 center_skill_id: None,
                 shared_from: None,
+                duplicate_of: None,
                 last_modified_at,
                 content_hash: Some(content_hash),
             });
