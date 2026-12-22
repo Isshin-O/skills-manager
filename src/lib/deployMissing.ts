@@ -1,6 +1,7 @@
 import { toast } from "sonner";
 import type { TFunction } from "i18next";
 import * as api from "./tauri";
+import { warnDuplicateDeployments } from "./duplicateDeployments";
 import type { ManagedSkill, ToolInfo } from "./tauri";
 import { getErrorMessage } from "./error";
 
@@ -33,6 +34,7 @@ export async function deployMissing(
   }
   if (synced > 0) {
     toast.success(t("mySkills.batchSynced", { count: synced }));
+    void warnDuplicateDeployments(skills.map((s) => s.id), agents.map((a) => a.key));
   }
   if (failures.length > 0) {
     toast.error(`${t("mySkills.batchSyncFailed", { count: failures.length })} — ${failures[0]}`);

@@ -33,6 +33,7 @@ import { open as dialogOpen } from "@tauri-apps/plugin-dialog";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { warnDuplicateDeployments } from "../lib/duplicateDeployments";
 import { cn, keepAvailable } from "../utils";
 import { warnKeptCopies } from "../lib/keptCopies";
 import { useApp } from "../context/AppContext";
@@ -632,6 +633,7 @@ export function MySkills({ preset: viewedPreset = null }: { preset?: Preset | nu
         if (enabled) {
           await api.syncSkillToTool(skill.id, toolKey);
           toast.success(t("mySkills.targetInstalled", { name: skill.name, agent: displayName }));
+          void warnDuplicateDeployments([skill.id], [toolKey]);
           await refreshManagedSkills();
         } else {
           await attemptRemoval(
@@ -2223,7 +2225,17 @@ export function MySkills({ preset: viewedPreset = null }: { preset?: Preset | nu
         applyLabel={t("presetActions.add")}
         onClose={() => setPresetToAdd(null)}
         onApply={async (agentKeys) => {
-          if (presetToAdd) await addPreset(presetToAdd, () => api.addPresetToAgents(presetToAdd.id, agentKeys));
+          if (!presetToAdd) return;
+          await addPreset(presetToAdd, async () => {
+            const failures = await api.addPresetToAgents(presetToAdd.id, agentKeys);
+            if (failures.length === 0) {
+              void warnDuplicateDeployments(
+                skills.filter((s) => s.preset_ids.includes(presetToAdd.id)).map((s) => s.id),
+                agentKeys
+              );
+            }
+            return failures;
+          });
         }}
       />
       {presetBlockedDialog}

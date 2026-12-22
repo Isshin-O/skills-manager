@@ -30,6 +30,7 @@ pub struct ToolInfoDto {
     pub icon: Option<String>,
     pub also_reads: Vec<String>,
     pub read_by: Vec<String>,
+    pub extra_scan_dirs: Vec<String>,
 }
 
 static GET_TOOL_STATUS_FIRST_CALL: AtomicBool = AtomicBool::new(true);
@@ -59,6 +60,7 @@ pub async fn get_tool_status(
                 icon: info.icon,
                 also_reads: info.also_reads,
                 read_by: info.read_by,
+                extra_scan_dirs: info.extra_scan_dirs,
             })
             .collect();
         let elapsed_ms = start.elapsed().as_millis();
@@ -407,6 +409,21 @@ pub async fn set_custom_tool_icon(
     .await?
 }
 
+/// Replace the extra directories `key` also reads (#696). Discovery only:
+/// nothing is deployed there.
+#[tauri::command]
+pub async fn set_tool_extra_scan_dirs(
+    key: String,
+    dirs: Vec<String>,
+    store: State<'_, Arc<SkillStore>>,
+) -> Result<Vec<String>, AppError> {
+    let store = store.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        tool_service::set_tool_extra_scan_dirs(&store, &key, &dirs)
+    })
+    .await?
+}
+
 #[tauri::command]
 pub async fn remove_custom_tool(
     key: String,
@@ -416,6 +433,8 @@ pub async fn remove_custom_tool(
     tauri::async_runtime::spawn_blocking(move || {
         // Its folder and its deployment records stay: the records show as
         // orphaned deployments, and adding the agent back finds them.
+        // Drop its declared extra dirs while the key still resolves.
+        tool_service::set_tool_extra_scan_dirs(&store, &key, &[])?;
         // Remove from custom_tools list
         let mut customs = get_custom_tools(&store);
         customs.retain(|c| c.key != key);

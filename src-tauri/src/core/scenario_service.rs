@@ -392,7 +392,7 @@ pub fn shared_folders(
     tool_keys: &[String],
 ) -> Result<Vec<SharedFolder>, AppError> {
     let rows = store.get_all_targets().map_err(AppError::db)?;
-    let agents: Vec<_> = tool_adapters::all_tool_adapters(store)
+    let agents: Vec<_> = tool_adapters::all_readers(store)
         .into_iter()
         .filter(|adapter| adapter.is_installed())
         .collect();
