@@ -27,6 +27,8 @@ pub struct AgentDirs {
     pub own: PathBuf,
     /// Additional directories, excluding any that are the same as `own`.
     pub also: Vec<PathBuf>,
+    /// Also finds skills in category folders below these directories (Hermes).
+    pub recursive: bool,
 }
 
 impl AgentDirs {
@@ -54,6 +56,7 @@ impl AgentDirs {
             installed: adapter.is_installed(),
             own,
             also,
+            recursive: adapter.recursive_scan,
         }
     }
 }
@@ -152,7 +155,13 @@ fn duplicates(
             }
         }
         if planned {
-            for agent in agents.iter().filter(|a| tool_keys.contains(&a.key)) {
+            // A skill already deployed stays where it is, e.g. in a Hermes category.
+            for agent in agents.iter().filter(|a| {
+                tool_keys.contains(&a.key)
+                    && !targets.iter().any(|t| {
+                        &t.skill_id == skill_id && t.tool == a.key && t.status == "ok"
+                    })
+            }) {
                 add(agent.own.clone(), true);
             }
         }
@@ -164,7 +173,10 @@ fn duplicates(
                 .collect();
             let hits: Vec<&(PathBuf, PathBuf, bool)> = present
                 .iter()
-                .filter(|(k, _, _)| reads.contains(k))
+                .filter(|(k, _, _)| {
+                    reads.contains(k)
+                        || (reader.recursive && k.ancestors().any(|dir| reads.contains(dir)))
+                })
                 .collect();
             if hits.len() >= 2 && hits.iter().any(|(_, _, from_deploy)| *from_deploy) {
                 out.push(DuplicateDeployment {
@@ -198,6 +210,7 @@ mod tests {
             installed: true,
             own: own.to_path_buf(),
             also: also.iter().map(|p| p.to_path_buf()).collect(),
+            recursive: false,
         }
     }
 
@@ -453,6 +466,40 @@ mod tests {
         assert!(find_duplicate_deployments(&store, &ids, &hermes, true)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn a_copy_in_a_hermes_category_counts() {
+        let tmp = tempdir().unwrap();
+        let (store, shared, hermes) = hermes_store(tmp.path());
+        let deployed = target("s1", "hermes", &hermes.join("devops"));
+        std::fs::create_dir_all(&deployed.target_path).unwrap();
+        store
+            .insert_target(&SkillTargetRecord {
+                mode: "copy".into(),
+                ..deployed
+            })
+            .unwrap();
+        let ids = vec!["s1".to_string()];
+
+        // The deploy keeps the copy in its category, so there is no second one.
+        assert!(
+            find_duplicate_deployments(&store, &ids, &["hermes".into()], true)
+                .unwrap()
+                .is_empty()
+        );
+
+        tool_service::set_tool_extra_scan_dirs(
+            &store,
+            "hermes",
+            &[shared.to_string_lossy().to_string()],
+        )
+        .unwrap();
+        let found =
+            find_duplicate_deployments(&store, &ids, &["agents_shared".into()], false).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].agent, "hermes");
+        assert_eq!(found[0].dirs.len(), 2);
     }
 
     #[test]

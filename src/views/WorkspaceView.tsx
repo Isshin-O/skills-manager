@@ -399,7 +399,7 @@ export function WorkspaceView() {
         installedTools.map(async (tool) => {
           try {
             const skills = await api.getGlobalLocalSkills(tool.key);
-            return [tool.key, skills.length] as const;
+            return [tool.key, skills.filter((s) => !s.shared_from).length] as const;
           } catch {
             // Keep the managed-count fallback for an agent that fails to scan.
             return [tool.key, null] as const;
