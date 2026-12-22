@@ -1015,6 +1015,7 @@ pub fn run() {
             commands::tools::add_custom_tool,
             commands::tools::set_custom_tool_icon,
             commands::tools::remove_custom_tool,
+            commands::tools::set_tool_extra_scan_dirs,
             // Skills
             commands::new_repo_skills::get_new_repo_skills,
             commands::new_repo_skills::dismiss_new_repo_skills,
@@ -1051,6 +1052,7 @@ pub fn run() {
             // Sync
             commands::sync::sync_skill_to_tool,
             commands::sync::unsync_skill_from_tool,
+            commands::sync::find_duplicate_deployments,
             // Scan
             commands::scan::scan_local_skills,
             commands::scan::import_existing_skill,

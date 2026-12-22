@@ -71,6 +71,23 @@ fn read_shared_skills(
     shared
 }
 
+/// When a name is both in the agent's own folder and in one it also reads,
+/// both copies get `duplicate_of` pointing at the other copy's folder (#696).
+fn mark_duplicates(skills: &mut [project_scanner::ProjectSkillInfo], own_folder: &str) {
+    let places: Vec<_> = skills
+        .iter()
+        .map(|skill| (skill.name.clone(), skill.shared_from.clone()))
+        .collect();
+    for skill in skills {
+        skill.duplicate_of = places
+            .iter()
+            .find(|(name, from)| {
+                *name == skill.name && from.is_some() != skill.shared_from.is_some()
+            })
+            .map(|(_, from)| from.clone().unwrap_or_else(|| own_folder.to_string()));
+    }
+}
+
 fn enrich_center_status(
     mut skills: Vec<project_scanner::ProjectSkillInfo>,
     all_managed: &[SkillRecord],
@@ -168,9 +185,15 @@ pub async fn get_global_local_skills(
 ) -> Result<Vec<project_scanner::ProjectSkillInfo>, AppError> {
     let store = store.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let adapter = adapter_for_agent(&store, &agent)?;
+        let mut adapter = adapter_for_agent(&store, &agent)?;
+        adapter.additional_scan_dirs.extend(
+            tool_adapters::tool_extra_scan_dirs(&store)
+                .remove(&adapter.key)
+                .unwrap_or_default(),
+        );
         let mut skills = read_agent_local_skills(&adapter);
         skills.extend(read_shared_skills(&adapter));
+        mark_duplicates(&mut skills, &adapter.skills_dir().to_string_lossy());
         let all_managed = store.get_all_skills().map_err(AppError::db)?;
         let all_targets = store.get_all_targets().map_err(AppError::db)?;
         let tags_map = store.get_tags_map().unwrap_or_default();
@@ -708,7 +731,7 @@ fn delete_agent_local_skill(
 mod tests {
     use super::{
         backfill_stranded_agent_targets, enrich_center_status,
-        import_agent_local_skill_to_center, read_shared_skills,
+        import_agent_local_skill_to_center, mark_duplicates, read_shared_skills,
         update_agent_local_skill_from_center,
     };
     use crate::core::content_hash;
@@ -977,6 +1000,33 @@ mod tests {
     }
 
     #[test]
+    fn duplicates_are_marked_on_both_copies() {
+        let tmp = tempfile::tempdir().unwrap();
+        for name in ["alpha", "beta"] {
+            let skill = tmp.path().join(name);
+            std::fs::create_dir_all(&skill).unwrap();
+            std::fs::write(skill.join("SKILL.md"), format!("---\nname: {name}\n---\n")).unwrap();
+        }
+        let read = || {
+            crate::core::project_scanner::read_linked_workspace_skills(
+                tmp.path(),
+                None,
+                "a",
+                "A",
+                false,
+            )
+        };
+        let mut skills = read();
+        skills.sort_by(|a, b| a.name.cmp(&b.name));
+        let mut shared = read().into_iter().find(|s| s.name == "beta").unwrap();
+        shared.shared_from = Some("/shared".into());
+        skills.push(shared);
+        mark_duplicates(&mut skills, "/own");
+        let marks: Vec<_> = skills.iter().map(|s| s.duplicate_of.as_deref()).collect();
+        assert_eq!(marks, [None, Some("/shared"), Some("/own")]);
+    }
+
+    #[test]
     fn enriching_agent_local_skills_copies_center_tags() {
         let skill = ProjectSkillInfo {
             name: "local-tool".to_string(),
@@ -993,6 +1043,7 @@ mod tests {
             sync_status: "project_only".to_string(),
             center_skill_id: None,
             shared_from: None,
+            duplicate_of: None,
             last_modified_at: None,
             content_hash: Some("same-hash".to_string()),
         };

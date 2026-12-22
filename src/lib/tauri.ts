@@ -20,6 +20,17 @@ export interface ToolInfo {
   also_reads: string[];
   /** Other installed agents that read `skills_dir`. */
   read_by: string[];
+  /** The user-declared part of `also_reads`, editable in Settings. */
+  extra_scan_dirs: string[];
+}
+
+/** An agent that finds one skill in two directories it reads. */
+export interface DuplicateDeployment {
+  skill_id: string;
+  skill_name: string;
+  agent: string;
+  agent_name: string;
+  dirs: string[];
 }
 
 export interface ManagedSkill {
@@ -194,6 +205,8 @@ export interface ProjectSkill {
   center_skill_id: string | null;
   /** Set when the skill comes from a folder the agent also reads (#696). Read-only. */
   shared_from?: string | null;
+  /** The other folder the agent reads that holds a skill of the same name (#696). */
+  duplicate_of?: string | null;
 }
 
 export interface ProjectSkillDocument {
@@ -476,6 +489,12 @@ export const unsyncSkillFromTool = (
   force: boolean,
   sharedWith: string[]
 ) => invoke<void>("unsync_skill_from_tool", { skillId, tool, force, sharedWith });
+
+export const setToolExtraScanDirs = (key: string, dirs: string[]) =>
+  invoke<string[]>("set_tool_extra_scan_dirs", { key, dirs });
+
+export const findDuplicateDeployments = (skillIds: string[], tools: string[]) =>
+  invoke<DuplicateDeployment[]>("find_duplicate_deployments", { skillIds, tools });
 
 // ── Scan ──
 

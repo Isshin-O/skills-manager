@@ -32,6 +32,7 @@ import { open as dialogOpen } from "@tauri-apps/plugin-dialog";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
+import { warnDuplicateDeployments } from "../lib/duplicateDeployments";
 import { cn } from "../utils";
 import { warnKeptCopies } from "../lib/keptCopies";
 import { useApp } from "../context/AppContext";
@@ -587,6 +588,7 @@ export function MySkills({ preset: viewedPreset = null }: { preset?: Preset | nu
         if (enabled) {
           await api.syncSkillToTool(skill.id, toolKey);
           toast.success(t("mySkills.targetInstalled", { name: skill.name, agent: displayName }));
+          void warnDuplicateDeployments([skill.id], [toolKey]);
           await refreshManagedSkills();
         } else {
           await attemptRemoval(

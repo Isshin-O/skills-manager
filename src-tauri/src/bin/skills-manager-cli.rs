@@ -13,6 +13,7 @@ use app_lib::core::{
     skill_store::SkillStore, skillssh_api, sync_engine, sync_metadata, tool_adapters, tool_service,
     well_known,
 };
+use app_lib::core::shared_skill_dirs::{self, DuplicateDeployment};
 use clap::{Args, Parser, Subcommand};
 use serde::Serialize;
 
@@ -107,8 +108,9 @@ enum ToolsCommand {
     /// Every known agent: key, folder, whether it is installed and enabled
     ///
     /// `key` is what --agent takes. `read_by` names the other agents that read
-    /// the same folder. `also_reads` lists the other folders this agent reads;
-    /// nothing is deployed into them.
+    /// the same folder. `also_reads` lists the other folders this agent reads,
+    /// and `extra_scan_dirs` those of them the user declared in Settings.
+    /// Nothing is deployed into them.
     List,
     /// Make agents available again. Deploys nothing
     Enable {
@@ -314,6 +316,10 @@ enum SkillsCommand {
     /// deployed and is listed in `preserved` (omitted when empty). It may be
     /// an old version. To replace it, let the user save their edits first,
     /// then `skills undeploy --force` and deploy again.
+    ///
+    /// `duplicates` (omitted when empty) names agents that will find a skill
+    /// in two folders they read, listed in `dirs`. The deploy goes ahead. Tell
+    /// the user, and offer to undeploy one of the copies.
     Deploy {
         #[arg(required = true)]
         references: Vec<String>,
@@ -563,9 +569,9 @@ enum PresetCommand {
     },
     /// Deploy a preset's skills, next to whatever else is deployed
     ///
-    /// Without --agent: every installed and enabled coding agent. Refusals and
-    /// `preserved` work as in `skills deploy`. Skills added to the preset
-    /// later are not deployed until you run this again.
+    /// Without --agent: every installed and enabled coding agent. Refusals,
+    /// `preserved` and `duplicates` work as in `skills deploy`. Skills added to
+    /// the preset later are not deployed until you run this again.
     #[command(alias = "activate", alias = "enable", alias = "start", alias = "open")]
     Deploy {
         reference: String,
@@ -831,6 +837,11 @@ struct SkillDeploymentReport {
     /// copy or link stays (#718).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     preserved: Vec<String>,
+    /// Agents that will find a skill in two directories they read, e.g. their
+    /// own and the shared `~/.agents/skills` (#696). A warning only: the
+    /// deployment goes ahead as it would without it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    duplicates: Vec<DuplicateDeployment>,
 }
 
 struct DeploymentVerification {
@@ -890,6 +901,11 @@ struct PresetDeploymentReport {
     /// See [`SkillDeploymentReport::preserved`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     preserved: Vec<String>,
+    /// Agents that will find a skill in two directories they read, e.g. their
+    /// own and the shared `~/.agents/skills` (#696). A warning only: the
+    /// deployment goes ahead as it would without it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    duplicates: Vec<DuplicateDeployment>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1802,6 +1818,13 @@ fn run_skill_deployment(
         })
         .collect();
     let changed_pairs = changed.len();
+    // Computed before deploying so `--dry-run` reports the same warnings.
+    let duplicates = if deploy {
+        shared_skill_dirs::find_duplicate_deployments(store, &skill_ids, &agent_keys, true)
+            .map_err(map_app_err)?
+    } else {
+        Vec::new()
+    };
 
     let mut preserved: Vec<String> = Vec::new();
     if dry_run && deploy {
@@ -1869,6 +1892,8 @@ fn run_skill_deployment(
         changed_pairs,
         skills: skills.into_iter().map(|skill| skill.name).collect(),
         preserved,
+
+        duplicates,
     })
 }
 
@@ -3715,6 +3740,13 @@ fn run_preset_deployment(
         })
         .collect();
     let changed_pairs = changed.len();
+    // Computed before deploying so `--dry-run` reports the same warnings.
+    let duplicates = if deploy {
+        shared_skill_dirs::find_duplicate_deployments(store, &skill_ids, &agent_keys, true)
+            .map_err(map_app_err)?
+    } else {
+        Vec::new()
+    };
 
     let mut preserved: Vec<String> = Vec::new();
     if dry_run && deploy {
@@ -3791,6 +3823,7 @@ fn run_preset_deployment(
         pair_count,
         changed_pairs,
         preserved,
+        duplicates,
     })
 }
 

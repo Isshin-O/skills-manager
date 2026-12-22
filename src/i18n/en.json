@@ -648,6 +648,10 @@
     "projectSkillsPathEmpty": "Project path: not set",
     "alsoReads": "Also reads {{paths}}",
     "readBy": "Read by {{agents}}",
+    "editAlsoReads": "Folders this agent also reads",
+    "alsoReadsPlaceholder": "Folder this agent also reads, e.g. ~/.agents/skills",
+    "addAlsoReads": "Add folder",
+    "removeAlsoReads": "Remove folder",
     "projectAgentSupported": "Project workspace supported",
     "pathSaved": "Agent path updated",
     "pathReset": "Agent path reset to default",
@@ -854,6 +858,7 @@
     "noContentChanges": "No content changes",
     "loading": "Loading...",
     "error": "Something went wrong",
+    "duplicateDeployment": "Deployed. {{skills}} is now in two folders that {{agents}} reads: {{dirs}}. One of them is enough.",
     "requestFailed": "Request failed",
     "retry": "Retry",
     "loadFailed": "Failed to load {{item}}",
@@ -1186,12 +1191,18 @@
       "sourceLabel": "Source",
       "sourceAll": "All",
       "sourceOwn": "Own",
+      "sourceDuplicate": "Duplicates",
       "externalDirTooltip": "{{agent}} also reads this folder",
       "externalDirOwnerTooltip": "{{agent}} also reads this folder, which belongs to {{owner}}. Click to open it.",
       "externalBadge": "External · {{folder}}",
       "externalBadgeTooltip": "From {{path}}. Read-only here.",
       "readOnly": "Read-only",
-      "readOnlyOpen": "Read-only · open {{owner}}"
+      "readOnlyOpen": "Read-only · open {{owner}}",
+      "duplicateInShared": "Duplicate · also in {{folder}}",
+      "duplicateInOwn": "Duplicate · also in its own folder",
+      "duplicateTooltip": "Also in another folder {{agent}} reads: {{path}}",
+      "duplicateBanner": "{{count}} skills are in two folders {{agent}} reads: {{names}}. Each is in its own folder and in {{folders}}; one of them is enough.",
+      "onlyDuplicates": "Show duplicates only"
     }
   },
   "errorBoundary": {
